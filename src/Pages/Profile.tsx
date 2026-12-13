@@ -3,16 +3,16 @@ import { FaUser } from "react-icons/fa6";
 import { FiSettings } from "react-icons/fi";
 import { HiOutlineBuildingOffice } from "react-icons/hi2";
 import { IoAddCircleSharp } from "react-icons/io5";
+import { RiDeleteBin6Line } from "react-icons/ri";
 import { Link } from "react-router-dom";
 import { toast } from "react-toastify";
 import useAuth from "../context/useAuth";
 import useProperty from "../context/useProperty";
 import { propertySummaryProps } from "../Data/propertyData";
+import { getCurrentUser } from "../services/apiAuth";
 import { deleteProperties } from "../services/apiProperties";
-import supabase from "../services/supabase";
-import { Spinner } from "../Utilities/Spinner";
 import NewPropertyCard from "../ui/NewPropertyCard";
-import { RiDeleteBin6Line } from "react-icons/ri";
+import { Spinner } from "../Utilities/Spinner";
 
 export default function Profile() {
   const [userEmail, setUserEmail] = useState("");
@@ -37,20 +37,24 @@ export default function Profile() {
 
   useEffect(() => {
     const getUser = async () => {
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
-      if (user) {
-        const userName = user.user_metadata?.fullName;
-        const type = user.user_metadata?.userType || "";
-        const email = user.email || "";
-        const avatar = user.user_metadata.avatar;
-        const id = user.id || "";
-        setFullName(userName);
-        setUserType(type);
-        setProfilePhoto(avatar);
-        setUserEmail(email);
-        setUserid(id);
+      try {
+        const user = await getCurrentUser();
+
+        if (user) {
+          const userName = user.user_metadata?.fullName || "User";
+          const type = user.app_metadata?.userType || "";
+          const email = user.email || "";
+          const avatar = user.user_metadata?.avatar || "";
+          const id = user.id || "";
+
+          setFullName(userName);
+          setUserType(type);
+          setProfilePhoto(avatar);
+          setUserEmail(email);
+          setUserid(id);
+        }
+      } catch (error) {
+        console.error("Failed to retrieve profile:", error);
       }
     };
 
@@ -63,14 +67,14 @@ export default function Profile() {
 
   useEffect(() => {
     const properties = propertyData.filter(
-      (property) => property.agentid === userid
+      (property) => property.agentid === userid,
     );
     setMyProperties(properties);
   }, [propertyData, userid, refreshUser]);
 
   const handleDelete = async (id: number) => {
     const confirm = window.confirm(
-      "Are you sure you want to delete this property?"
+      "Are you sure you want to delete this property?",
     );
     if (!confirm) return;
 

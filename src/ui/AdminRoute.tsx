@@ -1,7 +1,6 @@
-// components/AdminRoute.tsx
 import { useEffect, useState } from "react";
 import { Navigate } from "react-router-dom";
-import supabase from "../services/supabase";
+import { getCurrentUser } from "../services/apiAuth";
 import { Spinner } from "../Utilities/Spinner";
 
 interface Props {
@@ -14,14 +13,16 @@ const AdminRoute = ({ children }: Props) => {
 
   useEffect(() => {
     const checkAdmin = async () => {
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
+      try {
+        const user = await getCurrentUser();
 
-      if (user?.app_metadata?.userType === "admin") {
-        setIsAdmin(true);
+        setIsAdmin(user?.app_metadata?.userType === "admin");
+      } catch (error) {
+        console.error("Failed to verify admin access:", error);
+        setIsAdmin(false);
+      } finally {
+        setLoading(false);
       }
-      setLoading(false);
     };
 
     checkAdmin();

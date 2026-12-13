@@ -1,24 +1,25 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
+import useAuth from "../context/useAuth";
 import { logout } from "../services/apiAuth";
 
 function Logout() {
   const [loading, setLoading] = useState(false);
-  //   const [errorMsg, setErrorMsg] = useState("");
-
   const navigate = useNavigate();
+  const { refreshUser, setRefreshUser } = useAuth();
 
   const handleLogout = async () => {
     setLoading(true);
 
     try {
       await logout();
+      setRefreshUser(!refreshUser);
       navigate("/login");
     } catch (error) {
       if (error instanceof Error) {
-        console.log(error.message);
+        console.error(error.message);
       } else {
-        console.log("An unexpected error occurred");
+        console.error("An unexpected error occurred");
       }
     } finally {
       setLoading(false);
@@ -26,7 +27,9 @@ function Logout() {
   };
 
   return (
-    <button onClick={handleLogout}>{loading ? "Logging out" : "Logout"}</button>
+    <button onClick={handleLogout} disabled={loading}>
+      {loading ? "Logging out" : "Logout"}
+    </button>
   );
 }
 

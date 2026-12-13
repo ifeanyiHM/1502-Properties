@@ -16,7 +16,7 @@ function ProtectedRoute({ children }: ProtectedRouteProps) {
     const checkUser = async () => {
       try {
         const user = await getCurrentUser();
-        if (user?.role === "authenticated") {
+        if (user) {
           setIsAuthenticated(true);
         } else {
           navigate("/login");

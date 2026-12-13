@@ -6,7 +6,7 @@ import { MdOutlinePhonelinkRing } from "react-icons/md";
 import { TbLogout2 } from "react-icons/tb";
 import { useNavigate } from "react-router-dom";
 import useAuth from "../context/useAuth";
-import supabase from "../services/supabase";
+import { getCurrentUser } from "../services/apiAuth";
 import Logout from "./Logout";
 
 const Avatar = () => {
@@ -20,21 +20,32 @@ const Avatar = () => {
   const { refreshUser } = useAuth();
 
   useEffect(() => {
+    let isActive = true;
+
     const getUser = async () => {
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
-      if (user) {
-        const userName = user.user_metadata?.fullName || user.email;
-        const type = user.user_metadata?.userType || "";
-        const avatar = user.user_metadata.avatar;
-        setFullName(userName);
-        setUserType(type);
-        setProfilePhoto(avatar);
+      try {
+        const user = await getCurrentUser();
+
+        if (user && isActive) {
+          const userName = user.user_metadata?.fullName || user.email || "User";
+
+          const type = user.user_metadata?.userType || "";
+          const avatar = user.user_metadata?.avatar || "";
+
+          setFullName(userName);
+          setUserType(type);
+          setProfilePhoto(avatar);
+        }
+      } catch (error) {
+        console.error("Unable to load avatar details:", error);
       }
     };
 
     getUser();
+
+    return () => {
+      isActive = false;
+    };
   }, [refreshUser]);
 
   // Close on outside click

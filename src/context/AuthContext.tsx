@@ -1,6 +1,6 @@
 import { createContext, ReactNode, useEffect, useState } from "react";
 import { AuthContextProps, defaultAuthProps } from "../Data/AuthProps";
-import supabase from "../services/supabase";
+import { getCurrentUser } from "../services/apiAuth";
 
 interface AuthProviderProps {
   children: ReactNode;
@@ -13,26 +13,30 @@ function AuthProvider({ children }: AuthProviderProps) {
   const [isAuthenticated, setIsAuthenticated] = useState(false);
 
   useEffect(() => {
+    let isActive = true;
+
     const checkUser = async () => {
-      const {
-        data: { session },
-      } = await supabase.auth.getSession();
-      setIsAuthenticated(!!session?.user);
+      try {
+        const user = await getCurrentUser();
+
+        if (isActive) {
+          setIsAuthenticated(Boolean(user));
+        }
+      } catch (error) {
+        console.error("Unable to verify authentication:", error);
+
+        if (isActive) {
+          setIsAuthenticated(false);
+        }
+      }
     };
 
     checkUser();
 
-    // Optional: Listen to auth changes
-    const { data: listener } = supabase.auth.onAuthStateChange(
-      (_event, session) => {
-        setIsAuthenticated(!!session?.user);
-      }
-    );
-
     return () => {
-      listener?.subscription.unsubscribe();
+      isActive = false;
     };
-  }, []);
+  }, [refreshUser]);
 
   return (
     <AuthContext.Provider

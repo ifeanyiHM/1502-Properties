@@ -4,9 +4,9 @@ import { FaRegEye, FaRegEyeSlash } from "react-icons/fa6";
 import { FcGoogle } from "react-icons/fc";
 import { Link, useNavigate } from "react-router-dom";
 import { toast, ToastContainer } from "react-toastify";
+import useAuth from "../context/useAuth";
 import { handleGoogleLogin, login, updatePassword } from "../services/apiAuth";
 import { SpinnerMini } from "../Utilities/Spinner";
-// import login from "../../services/apiAuth";
 
 const Login: React.FC = () => {
   const [email, setEmail] = useState("");
@@ -18,6 +18,7 @@ const Login: React.FC = () => {
   const [forgotPassword, setForgotPassword] = useState(false);
 
   const navigate = useNavigate();
+  const { refreshUser, setRefreshUser } = useAuth();
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -29,7 +30,9 @@ const Login: React.FC = () => {
 
     try {
       const user = await login({ email, password });
+
       if (user) {
+        setRefreshUser(!refreshUser);
         navigate("/");
       }
     } catch (error) {

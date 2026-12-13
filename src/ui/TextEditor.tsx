@@ -28,7 +28,7 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 import { BlogProps } from "../Data/BlogData";
-import supabase from "../services/supabase";
+import { createBlog, updateBlog, uploadBlogImages } from "../services/apiBlogs";
 
 const MenuBar = ({
   editor,
@@ -240,28 +240,25 @@ const TiptapEditor = ({ blogToEdit, onDone }: TextEditorProps) => {
     const input = document.createElement("input");
     input.type = "file";
     input.accept = "image/*";
-    input.onchange = async (e) => {
-      const file = (e.target as HTMLInputElement).files?.[0];
-      if (!file) return;
 
-      const filePath = `blogs-${title}/${Date.now()}-${file.name}`;
-      const { error } = await supabase.storage
-        .from("blog-images")
-        .upload(filePath, file);
+    input.onchange = async () => {
+      const files = input.files;
+      if (!files?.length) return;
 
-      if (error) {
-        console.error("Upload failed:", error);
-        return alert("Image upload failed.");
+      try {
+        const urls = await uploadBlogImages(files);
+        const url = urls[0];
+
+        if (!url) throw new Error("No image URL was returned.");
+
+        editor?.chain().focus().setImage({ src: url }).run();
+        setImages((prev) => [...prev, url]);
+      } catch (error) {
+        console.error("Image upload failed:", error);
+        alert("Image upload failed.");
       }
-
-      const { data: publicUrlData } = supabase.storage
-        .from("blog-images")
-        .getPublicUrl(filePath);
-
-      const url = publicUrlData.publicUrl;
-      editor?.chain().focus().setImage({ src: url }).run();
-      setImages((prev) => [...prev, url]);
     };
+
     input.click();
   };
 
@@ -280,27 +277,30 @@ const TiptapEditor = ({ blogToEdit, onDone }: TextEditorProps) => {
     if (images.length === 0) return alert("Please add at least one image");
 
     setLoading(true);
-    const html = editor.getHTML();
 
-    const payload = { title, content: html, images };
+    try {
+      const payload = {
+        title,
+        content: editor.getHTML(),
+        images,
+      };
 
-    const { error } = blogToEdit
-      ? await supabase.from("blogs").update(payload).eq("id", blogToEdit.id)
-      : await supabase.from("blogs").insert([payload]);
-
-    setLoading(false);
-
-    if (error) {
-      console.error("Error saving blog:", error.message);
+      if (blogToEdit) {
+        await updateBlog(blogToEdit.id, payload);
+        alert("Blog updated successfully!");
+        onDone?.();
+      } else {
+        await createBlog(payload);
+        alert("Blog saved successfully!");
+        editor.commands.clearContent();
+        setTitle("");
+        setImages([]);
+      }
+    } catch (error) {
+      console.error("Error saving blog:", error);
       alert("Error saving blog. Check console for details.");
-    } else if (blogToEdit) {
-      alert("Blog updated successfully!");
-      onDone?.();
-    } else {
-      alert("Blog saved successfully!");
-      editor.commands.clearContent();
-      setTitle("");
-      setImages([]);
+    } finally {
+      setLoading(false);
     }
   };
 

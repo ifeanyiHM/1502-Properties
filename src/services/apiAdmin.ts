@@ -1,104 +1,97 @@
-import supabase from "./supabase";
-const API_URL = import.meta.env.VITE_API_URL;
+import type { propertySummaryProps } from "../Data/propertyData";
+const API_BASE = "/api";
 
-async function authHeaders() {
-  const { data } = await supabase.auth.getSession();
-  const token = data.session?.access_token;
-  if (!token) throw new Error("You must be logged in");
-
-  return {
-    "Content-Type": "application/json",
-    Authorization: `Bearer ${token}`,
-  };
+interface ApiErrorResponse {
+  error?: string;
 }
 
-//get all pending properties
-export async function getPendingProperties() {
-  const { data, error } = await supabase.from("pending_properties").select("*");
+interface CsrfResponse {
+  csrf_token?: string | null;
+}
 
-  if (error) {
-    console.error(error);
-    throw new Error("Properties could not be loaded");
+export interface AdminUser {
+  id: string;
+  userCode: string | null;
+  userType?: string;
+  email?: string;
+}
+
+async function apiRequest<T>(
+  endpoint: string,
+  options: RequestInit = {},
+): Promise<T> {
+  const headers = new Headers(options.headers);
+
+  if (options.body && !(options.body instanceof FormData)) {
+    headers.set("Content-Type", "application/json");
   }
 
-  return data;
+  const response = await fetch(`${API_BASE}${endpoint}`, {
+    ...options,
+    headers,
+    credentials: "include",
+  });
+
+  const result = await response.json().catch(() => ({}));
+
+  if (!response.ok) {
+    const error = result as ApiErrorResponse;
+    throw new Error(error.error || "The request could not be completed.");
+  }
+
+  return result as T;
 }
 
-//Approve property from pending properties
+async function getCsrfToken(): Promise<string> {
+  const response = await apiRequest<CsrfResponse>("/auth/me");
+  const token = response.csrf_token;
+
+  if (!token) {
+    throw new Error("Your session has expired. Please log in again.");
+  }
+
+  return token;
+}
+
+async function adminWrite(
+  endpoint: string,
+  method: "POST" | "DELETE",
+): Promise<void> {
+  const csrfToken = await getCsrfToken();
+
+  await apiRequest(endpoint, {
+    method,
+    headers: {
+      "X-CSRF-Token": csrfToken,
+    },
+  });
+}
+
+export async function getPendingProperties(): Promise<propertySummaryProps[]> {
+  return apiRequest<propertySummaryProps[]>("/admin/pending-properties");
+}
+
 export async function approveProperty(propertyId: string) {
-  const res = await fetch(`${API_URL}/approve-property`, {
-    method: "POST",
-    headers: await authHeaders(),
-    body: JSON.stringify({ id: propertyId }), // ✅ must send this
-  });
-
-  if (!res.ok) {
-    const error = await res.json().catch(() => ({}));
-    throw new Error(error.error || "Failed to approve property");
-  }
-
-  return await res.json();
+  await adminWrite(`/admin/properties/${propertyId}/approve`, "POST");
 }
 
-//Reject property from pending properties
 export async function rejectProperty(propertyId: string) {
-  const res = await fetch(`${API_URL}/reject-property`, {
-    method: "POST",
-    headers: await authHeaders(),
-    body: JSON.stringify({ id: propertyId }),
-  });
-
-  if (!res.ok) {
-    const error = await res.json().catch(() => ({}));
-    throw new Error(error.error || "Failed to reject property");
-  }
-
-  return await res.json();
+  await adminWrite(`/admin/properties/${propertyId}/reject`, "POST");
 }
 
-//Delete property from properties table
 export async function deleteProperty(propertyId: string) {
-  const res = await fetch(`${API_URL}/delete-property`, {
-    method: "POST",
-    headers: await authHeaders(),
-    body: JSON.stringify({ id: propertyId }),
-  });
-
-  if (!res.ok) {
-    const error = await res.json().catch(() => ({}));
-    throw new Error(error.error || "Failed to delete property");
-  }
-
-  return await res.json();
+  await adminWrite(`/admin/properties/${propertyId}`, "DELETE");
 }
 
-//get all userss
-export async function fetchAllUsers() {
+export async function fetchAllUsers(): Promise<AdminUser[]> {
   try {
-    const res = await fetch(`${API_URL}/all-users`);
-    if (!res.ok) throw new Error("Failed to fetch users");
-
-    const users = await res.json();
-    console.log("All users:", users); // [{ id: "...", userCode: "A123" }, ...]
-    return users;
+    return await apiRequest<AdminUser[]>("/admin/users");
   } catch (error) {
     console.error("Error fetching users:", error);
     return [];
   }
 }
 
-//Delete blog from blogs table
 export async function deleteBlog(blogId: string) {
-  const res = await fetch(`${API_URL}/delete-blog`, {
-    method: "POST",
-    headers: await authHeaders(),
-    body: JSON.stringify({ id: blogId }),
-  });
-
-  if (!res.ok) {
-    const error = await res.json().catch(() => ({}));
-    throw new Error(error.error || "Failed to delete blog");
-  }
-
-  return await res.json();
+  await adminWrite(`/blogs/${blogId}`, "DELETE");
 }

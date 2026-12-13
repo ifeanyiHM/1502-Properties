@@ -1,128 +1,122 @@
-import { propertySummaryProps } from "../Data/propertyData";
-import supabase from "./supabase";
+import type { propertySummaryProps } from "../Data/propertyData";
 
-export async function getProperties() {
-  const { data, error } = await supabase.from("properties").select("*");
+const API_BASE = "/api";
 
-  if (error) {
-    console.error(error);
-    throw new Error("Properties could not be loaded");
+interface ApiError {
+  error?: string;
+  message?: string;
+}
+
+interface UploadResponse {
+  urls: string[];
+  url: string | null;
+}
+
+interface AuthResponse {
+  csrf_token: string | null;
+}
+
+let csrfToken: string | null = null;
+
+async function apiRequest<T>(
+  path: string,
+  options: RequestInit = {},
+): Promise<T> {
+  const method = (options.method ?? "GET").toUpperCase();
+  const headers = new Headers(options.headers);
+  const isFormData = options.body instanceof FormData;
+
+  if (!isFormData && options.body !== undefined) {
+    headers.set("Content-Type", "application/json");
   }
 
-  return data;
+  if (!["GET", "HEAD", "OPTIONS"].includes(method)) {
+    if (!csrfToken) {
+      const authResponse = await fetch(`${API_BASE}/auth/me`, {
+        credentials: "include",
+      });
+
+      const authData = (await authResponse.json()) as AuthResponse;
+      csrfToken = authData.csrf_token;
+
+      if (!csrfToken) {
+        throw new Error("Your session has expired. Please log in again.");
+      }
+    }
+
+    headers.set("X-CSRF-Token", csrfToken);
+  }
+
+  const response = await fetch(`${API_BASE}${path}`, {
+    ...options,
+    method,
+    headers,
+    credentials: "include",
+  });
+
+  const result = (await response.json()) as T & ApiError;
+
+  if (!response.ok) {
+    if (response.status === 401) {
+      csrfToken = null;
+    }
+
+    throw new Error(
+      result.error || result.message || "The request could not be completed.",
+    );
+  }
+
+  return result;
+}
+
+export async function getProperties(): Promise<propertySummaryProps[]> {
+  return apiRequest<propertySummaryProps[]>("/properties");
 }
 
 export async function addProperties(
   newProperty: propertySummaryProps,
-  id?: string
-) {
-  const {
-    data: { user },
-    error: authError,
-  } = await supabase.auth.getUser();
-
-  if (authError || !user) {
-    throw new Error("User not authenticated");
-  }
-
-  const agentid = user.id;
-  const agentEmail = user.email;
-  const agentName = user.user_metadata?.fullName || "Unknown";
-
+  id?: string,
+): Promise<propertySummaryProps> {
   if (!id) {
-    // CREATE
-    const { data, error } = await supabase
-      .from("pending_properties")
-      .insert([{ ...newProperty, agentid, agentEmail, agentName }])
-      .select()
-      .single();
-
-    if (error) throw new Error("Properties could not be created");
-    return data;
-  } else {
-    // UPDATE
-    const { data, error } = await supabase
-      .from("pending_properties")
-      .update({ ...newProperty, agentid, agentEmail, agentName })
-      .eq("id", id)
-      .select()
-      .single();
-
-    if (error) throw new Error(`Properties could not be edited ${id}`);
-    if (!data) throw new Error(`No property found with id ${id}`);
-    return data;
+    return apiRequest<propertySummaryProps>("/properties/pending", {
+      method: "POST",
+      body: JSON.stringify(newProperty),
+    });
   }
+
+  return apiRequest<propertySummaryProps>(
+    `/properties/pending/${encodeURIComponent(id)}`,
+    {
+      method: "PATCH",
+      body: JSON.stringify(newProperty),
+    },
+  );
 }
 
 export const uploadFilesToStorage = async (
   files: FileList,
-  baseFolder = "uploads"
 ): Promise<string[]> => {
   if (!files || files.length === 0) return [];
 
-  const useSubfolder = files.length > 1;
-  const folder = useSubfolder ? `${baseFolder}/${Date.now()}` : baseFolder;
+  const formData = new FormData();
 
-  const uploads = await Promise.all(
-    Array.from(files).map(async (file) => {
-      const filePath = `${folder}/${Math.random()}-${file.name}`;
+  Array.from(files).forEach((file) => {
+    formData.append("files", file);
+  });
 
-      const { error } = await supabase.storage
-        .from("properties")
-        .upload(filePath, file);
+  const result = await apiRequest<UploadResponse>("/uploads/properties", {
+    method: "POST",
+    body: formData,
+  });
 
-      if (error)
-        throw new Error(
-          `Property Images could not be uploaded: ${error.message}`
-        );
-
-      const { data } = supabase.storage
-        .from("properties")
-        .getPublicUrl(filePath);
-
-      return data.publicUrl;
-    })
-  );
-
-  return uploads;
+  return result.urls ?? [];
 };
 
-export async function deleteProperties(id: number) {
-  // 1. Fetch property to get image URLs
-  const { data, error: fetchError } = await supabase
-    .from("properties")
-    .select("src")
-    .eq("id", id)
-    .single();
-
-  if (fetchError) {
-    console.error("Error fetching property:", fetchError);
-    throw new Error("Failed to fetch property data");
-  }
-
-  // 2. Extract image paths from URLs
-  const imagePaths =
-    data?.src?.map((url: string) =>
-      decodeURIComponent(url.split("/storage/v1/object/public/properties/")[1])
-    ) || [];
-
-  // 3. Delete images from storage if any exist
-  if (imagePaths.length > 0) {
-    const { error: storageError } = await supabase.storage
-      .from("properties")
-      .remove(imagePaths);
-
-    if (storageError) {
-      console.error("Failed to delete images from storage:", storageError);
-      throw new Error("Property images could not be deleted");
-    }
-  }
-
-  // 4. Delete property from the table
-  const { error } = await supabase.from("properties").delete().eq("id", id);
-
-  if (error) {
-    console.error("Failed to delete property:", error);
-    throw new Error("Property could not be deleted");
-  }
+export async function deleteProperties(id: number): Promise<void> {
+  await apiRequest<{ message: string }>(
+    `/properties/${encodeURIComponent(String(id))}`,
+    {
+      method: "DELETE",
+    },
+  );
 }

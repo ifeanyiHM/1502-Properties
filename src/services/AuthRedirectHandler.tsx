@@ -1,19 +1,17 @@
 import { useEffect } from "react";
-import { useNavigate } from "react-router-dom";
-import supabase from "./supabase";
+import { useLocation, useNavigate } from "react-router-dom";
 
 const AuthRedirectHandler = () => {
   const navigate = useNavigate();
+  const location = useLocation();
 
   useEffect(() => {
-    const { data: listener } = supabase.auth.onAuthStateChange((event) => {
-      if (event === "SIGNED_IN") {
-        navigate("/"); // or any route
-      }
-    });
+    const params = new URLSearchParams(location.search);
 
-    return () => listener.subscription.unsubscribe();
-  }, [navigate]);
+    if (params.get("auth") === "success") {
+      navigate("/", { replace: true });
+    }
+  }, [location.search, navigate]);
 
   return null;
 };

@@ -1,17 +1,14 @@
 import { useEffect, useState } from "react";
 import { toast, ToastContainer } from "react-toastify";
 import useAuth from "../context/useAuth";
-import { updateCurrentUser } from "../services/apiAuth";
-import supabase from "../services/supabase";
+import { getCurrentUser, updateCurrentUser } from "../services/apiAuth";
 import { SpinnerMini } from "../Utilities/Spinner";
 
 const Settings = () => {
   const [fullName, setFullName] = useState<string>("");
   const [userEmail, setUserEmail] = useState<string | undefined>("");
   const [avatar, setAvatar] = useState<File | null>(null);
-  const [userType, setUserType] = useState<"agent" | "client" | "admin">(
-    "client"
-  );
+  const [userType, setUserType] = useState("");
 
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -22,16 +19,16 @@ const Settings = () => {
 
   useEffect(() => {
     const getUser = async () => {
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
-      if (user) {
-        const name = user.user_metadata?.fullName || "user";
-        const email = user.email;
-        const type = user.user_metadata?.userType || "client";
-        setFullName(name);
-        setUserEmail(email);
-        setUserType(type); // set current type
+      try {
+        const user = await getCurrentUser();
+
+        if (user) {
+          setFullName(user.user_metadata?.fullName || "User");
+          setUserEmail(user.email);
+          setUserType(user.user_metadata?.userType || "client");
+        }
+      } catch (error) {
+        console.error("Unable to load account details:", error);
       }
     };
 
@@ -51,12 +48,12 @@ const Settings = () => {
 
     try {
       setLoading(true);
-      await updateCurrentUser({ fullName, profilePhoto: avatar, userType });
+      await updateCurrentUser({ fullName, profilePhoto: avatar });
       toast.success("User profile updated successfully!");
       setRefreshUser(!refreshUser);
     } catch (err) {
       toast.success(
-        err instanceof Error ? err.message : "Something went wrong."
+        err instanceof Error ? err.message : "Something went wrong.",
       );
     } finally {
       setLoading(false);
@@ -80,7 +77,7 @@ const Settings = () => {
       setConfirmPassword("");
     } catch (err) {
       toast.success(
-        err instanceof Error ? err.message : "Something went wrong."
+        err instanceof Error ? err.message : "Something went wrong.",
       );
     } finally {
       setLoadingPassword(false);
@@ -108,45 +105,13 @@ const Settings = () => {
               onChange={(e) => setFullName(e.target.value)}
             />
 
-            {userType !== "admin" && (
-              <>
-                {" "}
-                <label>User Type</label>
-                <div
-                  style={{ display: "flex", gap: "1rem", marginBottom: "1rem" }}
-                >
-                  <label>
-                    <input
-                      type="radio"
-                      value="client"
-                      checked={userType === "client"}
-                      onChange={() => setUserType("client")}
-                    />
-                    Client
-                  </label>
-                  <label>
-                    <input
-                      type="radio"
-                      value="agent"
-                      checked={userType === "agent"}
-                      onChange={() => setUserType("agent")}
-                    />
-                    Agent
-                  </label>
-                </div>
-              </>
-            )}
+            <label>Account type</label>
+            <input type="text" value={userType} readOnly />
 
             <label>Avatar image</label>
             <input type="file" accept="image/*" onChange={handleAvatarChange} />
 
             <div className="actions">
-              {/* <button type="button" className="btn-secondary">
-            Cancel
-          </button> */}
-              {/* <button type="submit" className="btn-primary" disabled={loading}>
-                Update account
-              </button> */}
               <button type="submit" className="btn-primary" disabled={loading}>
                 Update account
                 {loading && (

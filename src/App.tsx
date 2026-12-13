@@ -30,10 +30,8 @@ import Wrapper from "./Components/Header/Wrapper";
 import ListBlogs from "./Pages/ListBlogs";
 import TermsAndConditions from "./Pages/TermsandCondition";
 import SeoRoute from "./SeoRoute";
-import supabase from "./services/supabase";
 import AdminRoute from "./ui/AdminRoute";
 import ProtectedRoute from "./ui/ProtectedRoute";
-import { generateUniqueUserCode } from "./Utilities/Constant";
 
 //ROUTER PAGES
 const About = lazy(() => import("./Pages/About"));
@@ -70,27 +68,6 @@ const Settings = lazy(() => import("./ui/Settings"));
 
 function App() {
   const { isHeader } = useProperty();
-
-  useEffect(() => {
-    const assignUserCodeIfNeeded = async () => {
-      const { data: userData } = await supabase.auth.getUser();
-      const user = userData?.user;
-
-      if (user && !user.user_metadata?.userCode) {
-        const userCode = await generateUniqueUserCode();
-
-        const { error: updateError } = await supabase.auth.updateUser({
-          data: { userCode },
-        });
-
-        if (updateError) {
-          console.error("Failed to update user metadata:", updateError.message);
-        }
-      }
-    };
-
-    assignUserCodeIfNeeded();
-  }, []);
 
   return (
     <>

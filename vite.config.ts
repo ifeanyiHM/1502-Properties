@@ -18,4 +18,15 @@ export default defineConfig({
       },
     },
   },
+  server: {
+    proxy: {
+      "/api": {
+        target: "https://1502properties.com",
+        changeOrigin: true,
+        headers: {
+          Origin: "https://1502properties.com",
+        },
+      },
+    },
+  },
 });

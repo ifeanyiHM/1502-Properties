@@ -1,5 +1,3 @@
-import supabase, { supabaseUrl } from "./supabase";
-
 interface LoginProps {
   email: string;
   password: string;
@@ -22,166 +20,164 @@ export interface UpdateUserProps {
   userType?: "agent" | "client" | "admin";
 }
 
+export interface ApiUser {
+  id: string;
+  email: string;
+  user_metadata: {
+    fullName: string;
+    phone: string | null;
+    userType: string;
+    userCode: string;
+    avatar: string | null;
+  };
+  app_metadata: {
+    userType: string;
+  };
+}
+
+interface ApiResponse {
+  message?: string;
+  error?: string;
+  user?: ApiUser | null;
+  csrf_token?: string | null;
+  verification_email_sent?: boolean;
+  urls?: string[];
+  url?: string | null;
+}
+
+const API_BASE = "/api";
+
+let csrfToken: string | null = null;
+
+async function apiRequest<T extends ApiResponse>(
+  path: string,
+  options: RequestInit = {},
+): Promise<T> {
+  const headers = new Headers(options.headers);
+
+  if (
+    options.body &&
+    !(options.body instanceof FormData) &&
+    !headers.has("Content-Type")
+  ) {
+    headers.set("Content-Type", "application/json");
+  }
+
+  if (csrfToken && !headers.has("X-CSRF-Token")) {
+    headers.set("X-CSRF-Token", csrfToken);
+  }
+
+  const response = await fetch(`${API_BASE}${path}`, {
+    ...options,
+    headers,
+    credentials: "include",
+  });
+
+  const data = (await response.json().catch(() => ({}))) as T;
+
+  if (!response.ok) {
+    throw new Error(data.error || data.message || "Something went wrong.");
+  }
+
+  if (data.csrf_token) {
+    csrfToken = data.csrf_token;
+  }
+
+  return data;
+}
+
 export async function signup({
   fullName,
   email,
   phone,
   userType,
   password,
-  profilePhoto,
-  userCode,
 }: SignupProps) {
-  const { data, error } = await supabase.auth.signUp({
-    email,
-    password,
-    options: {
-      data: {
-        fullName,
-        phone,
-        userType,
-        profilePhoto,
-        userCode,
-      },
-    },
+  const data = await apiRequest<ApiResponse>("/auth/signup", {
+    method: "POST",
+    body: JSON.stringify({
+      fullName,
+      email,
+      phone,
+      userType,
+      password,
+    }),
   });
 
-  if (error) throw new Error(error.message);
-
-  console.log(data);
-  return { data, error };
+  return {
+    data: {
+      ...data,
+      session: null,
+    },
+    error: null,
+  };
 }
 
 export async function handleGoogleLogin() {
-  const { error } = await supabase.auth.signInWithOAuth({
-    provider: "google",
-    options: {
-      redirectTo: window.location.origin,
-    },
-  });
-
-  if (error) {
-    console.error("Google sign-in error:", error.message);
-  }
+  window.location.assign(`${API_BASE}/auth/google/start`);
 }
 
 export async function login({ email, password }: LoginProps) {
-  const { data, error } = await supabase.auth.signInWithPassword({
-    email,
-    password,
+  const data = await apiRequest<ApiResponse>("/auth/login", {
+    method: "POST",
+    body: JSON.stringify({ email, password }),
   });
 
-  if (error) throw new Error(error.message);
-
-  console.log(data);
-  return data;
+  return data.user;
 }
 
 export async function updatePassword({ email }: { email: string }) {
-  const { data, error } = await supabase.auth.resetPasswordForEmail(email, {
-    redirectTo: "https://1502properties.com/reset-password",
+  return apiRequest<ApiResponse>("/auth/forgot-password", {
+    method: "POST",
+    body: JSON.stringify({ email }),
   });
-
-  if (error) throw new Error(error.message);
-
-  console.log(data);
-  return data;
 }
 
-export async function getCurrentUser() {
-  const { data: session } = await supabase.auth.getSession();
-  if (!session.session) return null;
+export async function getCurrentUser(): Promise<ApiUser | null> {
+  const data = await apiRequest<ApiResponse>("/auth/me", {
+    method: "GET",
+  });
 
-  const { data, error } = await supabase.auth.getUser();
-  if (error) throw new Error(error.message);
-
-  return data?.user;
+  return data.user ?? null;
 }
 
 export async function logout() {
-  const { error } = await supabase.auth.signOut();
-  if (error) throw new Error(error.message);
+  await apiRequest<ApiResponse>("/auth/logout", {
+    method: "POST",
+  });
+
+  csrfToken = null;
 }
 
 export async function updateCurrentUser({
   password,
   fullName,
   profilePhoto,
-  userType,
 }: UpdateUserProps) {
-  const updateData: {
+  const updates: {
     password?: string;
-    data?: Record<string, string>;
+    fullName?: string;
   } = {};
 
-  if (password) {
-    updateData.password = password;
+  if (password) updates.password = password;
+  if (fullName) updates.fullName = fullName;
+
+  if (Object.keys(updates).length > 0) {
+    await apiRequest<ApiResponse>("/auth/profile", {
+      method: "PATCH",
+      body: JSON.stringify(updates),
+    });
   }
 
-  if (fullName || userType) {
-    updateData.data = {
-      ...(fullName && { fullName }),
-      ...(userType && { userType }),
-    };
+  if (profilePhoto) {
+    const formData = new FormData();
+    formData.append("files", profilePhoto);
+
+    await apiRequest<ApiResponse>("/uploads/profilephotos", {
+      method: "POST",
+      body: formData,
+    });
   }
 
-  if (!password && !fullName && !userType && !profilePhoto) return;
-
-  const { data, error } = await supabase.auth.updateUser(updateData);
-  if (error) throw new Error(error.message);
-
-  if (!profilePhoto) return data;
-
-  const fileName = `profiePhoto-${data.user.id}-${Math.random()}`;
-
-  const { error: storageError } = await supabase.storage
-    .from("profilephotos")
-    .upload(fileName, profilePhoto);
-
-  if (storageError) throw new Error(storageError.message);
-
-  const { data: updatedUser, error: error2 } = await supabase.auth.updateUser({
-    data: {
-      avatar: `${supabaseUrl}/storage/v1/object/public/profilephotos/${fileName}`,
-    },
-  });
-
-  if (error2) throw new Error(error2.message);
-
-  return updatedUser;
+  return getCurrentUser();
 }
-
-// export async function updateCurrentUser({
-//   password,
-//   fullName,
-//   profilePhoto,
-//   userType,
-// }: UpdateUserProps) {
-//   let updateData;
-//   if (password) updateData = { password };
-//   if (fullName) updateData = { data: { fullName } };
-//   if (userType) updateData = { data: { userType } };
-
-//   if (!updateData) return;
-
-//   const { data, error } = await supabase.auth.updateUser(updateData);
-
-//   if (error) throw new Error(error.message);
-//   if (!profilePhoto) return data;
-
-//   const fileName = `profiePhoto-${data.user.id}-${Math.random()}`;
-
-//   const { error: storageError } = await supabase.storage
-//     .from("profilephotos")
-//     .upload(fileName, profilePhoto);
-
-//   if (storageError) throw new Error(storageError.message);
-
-//   const { data: updatedUser, error: error2 } = await supabase.auth.updateUser({
-//     data: {
-//       avatar: `${supabaseUrl}/storage/v1/object/public/profilephotos//${fileName}`,
-//     },
-//   });
-
-//   if (error2) throw new Error(error2.message);
-//   return updatedUser;
-// }

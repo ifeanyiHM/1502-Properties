@@ -1,42 +1,68 @@
 import { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { toast, ToastContainer } from "react-toastify";
-import supabase from "../services/supabase";
 
 const ResetPassword = () => {
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [loading, setLoading] = useState(false);
-  //   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
   const navigate = useNavigate();
+  const location = useLocation();
 
   const handleUpdatePassword = async () => {
     if (!password || !confirmPassword) {
       setError("Please fill in all fields.");
       return;
     }
+
     if (password !== confirmPassword) {
       setError("Passwords do not match.");
       return;
     }
+
     if (password.length < 8) {
       setError("Password must be at least 8 characters.");
       return;
     }
 
+    const token = new URLSearchParams(location.search).get("token");
+
+    if (!token) {
+      setError("Your password reset link is invalid or missing.");
+      return;
+    }
+
     setLoading(true);
     setError(null);
-    // setMessage(null);
 
-    const { error } = await supabase.auth.updateUser({ password });
-    setLoading(false);
+    try {
+      const response = await fetch("/api/auth/reset-password", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        credentials: "include",
+        body: JSON.stringify({ token, password }),
+      });
 
-    if (error) {
-      setError(error.message);
-    } else {
+      const result = await response.json();
+
+      if (!response.ok) {
+        throw new Error(result.error || "Your password could not be updated.");
+      }
+
       toast.success("Password updated successfully! Redirecting...");
       setTimeout(() => navigate("/login"), 2000);
+    } catch (error) {
+      setError(
+        error instanceof Error
+          ? error.message
+          : "Something went wrong. Please try again.",
+      );
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -74,8 +100,6 @@ const ResetPassword = () => {
             <p
               className="error"
               style={{
-                //   color: "#dc2626",
-                //   marginTop: "0.5rem",
                 wordBreak: "break-word",
                 overflowWrap: "break-word",
               }}
@@ -83,8 +107,6 @@ const ResetPassword = () => {
               {error}
             </p>
           )}
-
-          {/* {message && <p className="success">{message}</p>} */}
 
           <button
             className="btn-reset"

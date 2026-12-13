@@ -2,8 +2,8 @@ import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { toast } from "react-toastify";
 import { propertySummaryProps } from "../Data/propertyData";
+import { getCurrentUser } from "../services/apiAuth";
 import { addProperties, uploadFilesToStorage } from "../services/apiProperties";
-import supabase from "../services/supabase";
 import { SpinnerMini } from "../Utilities/Spinner";
 
 const saleSubtypes = [
@@ -83,18 +83,21 @@ const PropertyFormComponent = ({
     type === "shortlet" || ["afs", "hfs", "afl", "hfl"].includes(subtype ?? "");
 
   // Fetch the user code on mount and set it in the form
+  // Fetch the user code on mount and set it in the form
   useEffect(() => {
     const getUser = async () => {
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
+      try {
+        const user = await getCurrentUser();
 
-      if (user) {
-        const userCode = user.user_metadata?.userCode || "";
-        const userType = user.user_metadata?.userType || "";
+        if (user) {
+          const userCode = user.user_metadata?.userCode || "";
+          const userType = user.app_metadata?.userType || "";
 
-        setValue("code", userCode);
-        setIsAdmin(userType === "admin");
+          setValue("code", userCode);
+          setIsAdmin(userType === "admin");
+        }
+      } catch (error) {
+        console.error("Failed to retrieve current user:", error);
       }
     };
 
